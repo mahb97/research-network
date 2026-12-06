@@ -1,0 +1,492 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paper Trails</title>
+<style>
+:root{
+  --bg:#f7f6f2; --panel:#ffffff; --ink:#1d1f24; --muted:#6b7080; --line:#dcdad2;
+  --edge:#9aa0ae; --accent:#3b5bdb; --danger:#c92a2a; --chip:#eef0f6;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#14161b; --panel:#1d2027; --ink:#e8e9ee; --muted:#9299a8; --line:#30343f;
+    --edge:#5d6474; --accent:#8da2fb; --danger:#ff8787; --chip:#2a2e39;
+  }
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;flex-direction:column}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font-size:17px;margin:0 8px 0 0;letter-spacing:.02em}
+header .spacer{flex:1}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0;background:transparent}
+.seg button.on{background:var(--accent);color:#fff}
+button,input,select{font:inherit;color:inherit}
+button{background:var(--chip);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer}
+button:hover{filter:brightness(1.06)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;width:100%}
+button.link{background:none;border:0;padding:0;color:var(--danger);font-size:12px}
+input,select{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 9px;width:100%;min-width:0}
+#search{width:220px}
+main{flex:1;display:grid;grid-template-columns:1fr 330px;min-height:0}
+#stage{position:relative;min-height:0;min-width:0}
+svg{width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+aside{border-left:1px solid var(--line);background:var(--panel);overflow-y:auto;padding:14px 16px}
+aside section{padding-bottom:14px;margin-bottom:14px;border-bottom:1px solid var(--line)}
+aside section:last-child{border-bottom:0}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 8px}
+label{display:block;font-size:12px;color:var(--muted);margin:8px 0 3px}
+.row{display:flex;gap:8px}
+.row>*{flex:1}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.chip{background:var(--chip);border-radius:999px;padding:2px 9px;font-size:12px;display:inline-flex;gap:6px;align-items:center}
+.chip.new{outline:1px dashed var(--accent)}
+.chip b{cursor:pointer;font-weight:400;color:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:6px}
+.legend .chip{cursor:pointer;border:1px solid transparent}
+.legend .chip.on{border-color:var(--ink)}
+.dot{width:9px;height:9px;border-radius:50%;display:inline-block;flex:none}
+.paper{padding:7px 0;border-top:1px solid var(--line)}
+.paper:first-of-type{border-top:0}
+.paper a{color:var(--ink);font-weight:600;text-decoration:none}
+.paper a:hover{color:var(--accent);text-decoration:underline}
+.paper small{display:block;color:var(--muted)}
+.muted{color:var(--muted);font-size:12px}
+#details h3{margin:0 0 4px;font-size:16px}
+.node circle{stroke:var(--bg);stroke-width:1.5;cursor:pointer}
+.node text{font-size:11px;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round;cursor:pointer}
+.node.sel circle{stroke:var(--ink);stroke-width:2.5}
+.link .vis{fill:none;stroke:var(--edge);stroke-opacity:.6}
+.link .hit{fill:none;stroke:transparent;stroke-width:14;cursor:pointer}
+.link:hover .vis,.link.sel .vis{stroke:var(--accent);stroke-opacity:1}
+.dim{opacity:.1}
+.node,.link{transition:opacity .15s}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);padding:7px 10px;border-radius:8px;font-size:12px;max-width:320px;display:none;z-index:5;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+#tip b{display:block;margin-bottom:2px}
+#tip div{margin-top:2px}
+#empty{position:absolute;inset:0;display:none;align-items:center;justify-content:center;color:var(--muted);pointer-events:none}
+@media (max-width:820px){
+  body{height:auto}
+  main{grid-template-columns:1fr}
+  #stage{height:62vh}
+  aside{border-left:0;border-top:1px solid var(--line)}
+  #search{width:100%;order:9}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Paper Trails</h1>
+  <div class="seg">
+    <button id="v-network" class="on">Network</button>
+    <button id="v-ring">Ring by topic</button>
+  </div>
+  <input id="search" type="search" placeholder="Search names or paper titles…">
+  <div class="spacer"></div>
+  <button id="export" title="Download data.json — commit it next to index.html to save your graph in the repo">Export</button>
+  <button id="import">Import</button>
+  <input id="file" type="file" accept="application/json,.json" hidden>
+</header>
+<main>
+  <div id="stage"><svg></svg><div id="empty">Nothing here yet — add a paper on the right.</div></div>
+  <aside>
+    <section id="details" hidden></section>
+
+    <section>
+      <h2>Topics</h2>
+      <div class="legend" id="legend"></div>
+    </section>
+
+    <section>
+      <h2>Add a paper</h2>
+      <form id="paper-form" autocomplete="off">
+        <div class="row">
+          <div style="flex:3"><label for="p-title">Title</label><input id="p-title" required></div>
+          <div style="flex:1.2"><label for="p-year">Year</label><input id="p-year" type="number" min="1800" max="2100" required></div>
+        </div>
+        <label for="p-author">Authors — pick or type a new name, press Enter</label>
+        <input id="p-author" list="people-list" placeholder="e.g. Roger Levy">
+        <div class="chips" id="p-chips"></div>
+        <div id="p-newtopic" hidden>
+          <label for="p-topic">Topic for the new name(s)</label>
+          <select id="p-topic"></select>
+          <input id="p-topic-new" placeholder="New topic name" hidden style="margin-top:6px">
+        </div>
+        <button class="primary" style="margin-top:12px">Add paper</button>
+      </form>
+    </section>
+
+    <section>
+      <h2>Add a researcher</h2>
+      <form id="person-form" autocomplete="off">
+        <label for="r-name">Name</label><input id="r-name" required>
+        <label for="r-topic">Topic</label>
+        <select id="r-topic"></select>
+        <input id="r-topic-new" placeholder="New topic name" hidden style="margin-top:6px">
+        <button class="primary" style="margin-top:12px">Add researcher</button>
+      </form>
+    </section>
+
+    <p class="muted">Changes save in this browser automatically. To keep them in your GitHub repo, press Export and commit the downloaded <code>data.json</code> next to <code>index.html</code>.</p>
+  </aside>
+</main>
+<datalist id="people-list"></datalist>
+<div id="tip"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script>
+const KEY = 'paper-trails-v1';
+const PALETTE = ['#4e79a7','#f28e2b','#59a14f','#e15759','#b07aa1','#17a2a2','#d4a810','#9c755f','#e377a8','#7f8c9a','#3f51b5','#8bc34a'];
+
+// Starter data. Only papers that are certain are included — add the rest yourself.
+const SEED = {savedAt:0,
+  topics:[{id:'t1',name:'Psycholinguistics & language models',c:0},{id:'t2',name:'AI, narrative & digital humanities',c:1}],
+  people:[
+    {id:'hu',name:'Jennifer Hu',topic:'t1'},{id:'levy',name:'Roger Levy',topic:'t1'},{id:'hale',name:'John Hale',topic:'t1'},
+    {id:'gauthier',name:'Jon Gauthier',topic:'t1'},{id:'qian',name:'Peng Qian',topic:'t1'},{id:'wilcox',name:'Ethan Wilcox',topic:'t1'},
+    {id:'begus',name:'Nina Beguš',topic:'t2'},{id:'rettberg',name:'Jill Walker Rettberg',topic:'t2'},{id:'osullivan',name:"James O'Sullivan",topic:'t2'}
+  ],
+  papers:[
+    {id:'pp1',title:'Prompting is not a substitute for probability measurements in large language models',year:2023,authors:['hu','levy']},
+    {id:'pp2',title:'A Systematic Assessment of Syntactic Generalization in Neural Language Models',year:2020,authors:['hu','gauthier','qian','wilcox','levy']},
+    {id:'pp3',title:'On the Predictive Power of Neural Language Models for Human Real-Time Comprehension Behavior',year:2020,authors:['wilcox','gauthier','hu','qian','levy']}
+  ]};
+
+let data, view = 'network', focus = null, focusTopic = null, selected = null, sim = null;
+const pos = new Map();
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2,6);
+const valid = d => d && Array.isArray(d.people) && Array.isArray(d.papers) && Array.isArray(d.topics);
+const person = id => data.people.find(p => p.id === id);
+const topic = id => data.topics.find(t => t.id === id);
+const tcolor = id => PALETTE[(topic(id)?.c ?? 0) % PALETTE.length];
+const color = p => tcolor(p.topics[0]);
+const papersOf = id => data.papers.filter(p => p.authors.includes(id)).sort((a,b) => b.year - a.year);
+const norm = s => s.trim().toLowerCase();
+
+function normalise(d){
+  d.topics.forEach((t,i) => { if (typeof t.c !== 'number') t.c = i; });
+  const tids = new Set(d.topics.map(t => t.id));
+  d.people.forEach(p => {
+    // older files stored a single "topic"; researchers now carry a list, first one is the main topic
+    p.topics = (Array.isArray(p.topics) ? p.topics : [p.topic]).filter(t => tids.has(t));
+    delete p.topic;
+    if (!p.topics.length){
+      if (!tids.has('unsorted')) { d.topics.push({id:'unsorted', name:'Unsorted', c:d.topics.length}); tids.add('unsorted'); }
+      p.topics = ['unsorted'];
+    }
+  });
+  const ids = new Set(d.people.map(p => p.id));
+  d.papers.forEach(p => p.authors = (p.authors||[]).filter(a => ids.has(a)));
+  return d;
+}
+function save(){
+  data.topics = data.topics.filter(t => data.people.some(p => p.topics.includes(t.id)));
+  data.savedAt = Date.now();
+  try { localStorage.setItem(KEY, JSON.stringify(data)); } catch(e){}
+}
+async function load(){
+  let local = null, remote = null;
+  try { local = JSON.parse(localStorage.getItem(KEY)); } catch(e){}
+  try { const r = await fetch('data.json', {cache:'no-store'}); if (r.ok) remote = await r.json(); } catch(e){}
+  const best = [local, remote].filter(valid).sort((a,b) => (b.savedAt||0) - (a.savedAt||0))[0];
+  data = normalise(best || JSON.parse(JSON.stringify(SEED)));
+}
+
+function buildLinks(){
+  const m = new Map();
+  for (const p of data.papers)
+    for (let i = 0; i < p.authors.length; i++)
+      for (let j = i+1; j < p.authors.length; j++){
+        const [a,b] = [p.authors[i], p.authors[j]].sort();
+        const k = a + '|' + b;
+        if (!m.has(k)) m.set(k, {key:k, a, b, papers:[]});
+        m.get(k).papers.push(p);
+      }
+  return [...m.values()];
+}
+
+/* ---------- topics: select helpers ---------- */
+function fillTopicSelect(sel, current){
+  sel.innerHTML = data.topics.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('') + '<option value="__new">+ New topic…</option>';
+  if (current && topic(current)) sel.value = current;
+  sel.dispatchEvent(new Event('change'));
+}
+function wireTopic(sel, inp){ sel.addEventListener('change', () => { inp.hidden = sel.value !== '__new'; }); }
+function getTopic(name){
+  let t = data.topics.find(t => norm(t.name) === norm(name));
+  if (!t){
+    const used = new Set(data.topics.map(t => t.c));
+    let c = 0; while (used.has(c)) c++;
+    t = {id:uid('t'), name:name.trim(), c}; data.topics.push(t);
+  }
+  return t.id;
+}
+function resolveTopic(sel, inp){
+  if (sel.value !== '__new') return sel.value;
+  if (!inp.value.trim()) { inp.focus(); return null; }
+  return getTopic(inp.value);
+}
+
+/* ---------- drawing ---------- */
+const svg = d3.select('svg');
+const tip = $('#tip');
+function showTip(ev, html){
+  tip.innerHTML = html; tip.style.display = 'block';
+  const r = tip.getBoundingClientRect();
+  tip.style.left = Math.max(8, Math.min(ev.clientX + 14, innerWidth - r.width - 8)) + 'px';
+  tip.style.top = Math.max(8, Math.min(ev.clientY + 14, innerHeight - r.height - 8)) + 'px';
+}
+const hideTip = () => tip.style.display = 'none';
+const linkTip = l => `<b>${esc(person(l.a).name)} — ${esc(person(l.b).name)}</b>` + l.papers.map(p => `<div>${esc(p.title)} (${p.year})</div>`).join('');
+const nodeTip = p => { const n = papersOf(p.id).length; return `<b>${esc(p.name)}</b>${p.topics.map(t => esc(topic(t)?.name || '')).join(' · ')}<div>${n} paper${n===1?'':'s'}</div>`; };
+
+function applyFocus(hoverId){
+  let set = focus, links = buildLinksCache;
+  if (hoverId){
+    set = new Set([hoverId]);
+    links.forEach(l => { if (l.a === hoverId) set.add(l.b); if (l.b === hoverId) set.add(l.a); });
+  }
+  svg.selectAll('.node').classed('dim', d => set ? !set.has(d.id) : false)
+     .classed('sel', d => selected?.type === 'person' && selected.id === d.id);
+  svg.selectAll('.link').classed('dim', l => hoverId ? (l.a !== hoverId && l.b !== hoverId) : set ? !(set.has(l.a) && set.has(l.b)) : false)
+     .classed('sel', l => selected?.type === 'link' && selected.key === l.key);
+}
+function computeFocus(){
+  const q = norm($('#search').value);
+  if (!q && !focusTopic) { focus = null; return; }
+  focus = new Set();
+  for (const p of data.people){
+    const hitQ = !q || norm(p.name).includes(q) || papersOf(p.id).some(pp => norm(pp.title).includes(q));
+    const hitT = !focusTopic || p.topics.includes(focusTopic);
+    if (hitQ && hitT) focus.add(p.id);
+  }
+}
+
+let buildLinksCache = [];
+function render(){
+  if (sim) { sim.stop(); sim = null; }
+  buildLinksCache = buildLinks();
+  const links = buildLinksCache;
+  svg.selectAll('*').remove();
+  $('#empty').style.display = data.people.length ? 'none' : 'flex';
+  const w = svg.node().clientWidth, h = svg.node().clientHeight;
+  const root = svg.append('g');
+  svg.call(d3.zoom().scaleExtent([0.3, 5]).on('zoom', e => root.attr('transform', e.transform)))
+     .on('click', () => { selected = null; renderDetails(); applyFocus(); });
+  const count = new Map(data.people.map(p => [p.id, papersOf(p.id).length]));
+  const rad = d => 5 + 2.2 * Math.sqrt(count.get(d.id) || 0);
+
+  const bindLink = sel => sel
+    .on('mousemove', (e,l) => showTip(e, linkTip(l))).on('mouseleave', hideTip)
+    .on('click', (e,l) => { e.stopPropagation(); selected = {type:'link', key:l.key}; renderDetails(); applyFocus(); });
+  const bindNode = sel => sel
+    .on('mouseenter', (e,d) => applyFocus(d.id)).on('mousemove', (e,d) => showTip(e, nodeTip(d)))
+    .on('mouseleave', () => { hideTip(); applyFocus(); })
+    .on('click', (e,d) => { e.stopPropagation(); selected = {type:'person', id:d.id}; renderDetails(); applyFocus(); });
+
+  if (view === 'network'){
+    const nodes = data.people.map(p => ({...p, ...(pos.get(p.id) || {})}));
+    const byId = new Map(nodes.map(n => [n.id, n]));
+    const ls = links.map(l => ({...l, source:byId.get(l.a), target:byId.get(l.b)}));
+    const lg = root.append('g').selectAll('g').data(ls).join('g').attr('class','link');
+    lg.append('line').attr('class','vis').attr('stroke-width', l => 1 + 1.3 * Math.min(l.papers.length, 5));
+    lg.append('line').attr('class','hit');
+    bindLink(lg);
+    const ng = root.append('g').selectAll('g').data(nodes).join('g').attr('class','node');
+    ng.each(function(d){
+      const g = d3.select(this), r = rad(d);
+      g.append('circle').attr('r', r).attr('fill', color(d));
+      if (d.topics.length > 1) d3.pie().value(1).sort(null)(d.topics).forEach(s =>
+        g.append('path').attr('d', d3.arc().innerRadius(0).outerRadius(r - 0.75)(s)).attr('fill', tcolor(s.data)).style('cursor','pointer'));
+    });
+    ng.append('text').attr('x', d => rad(d) + 4).attr('y', 4).text(d => d.name);
+    bindNode(ng);
+    ng.call(d3.drag()
+      .on('start', (e,d) => { if (!e.active) sim.alphaTarget(0.3).restart(); d.fx = d.x; d.fy = d.y; })
+      .on('drag', (e,d) => { d.fx = e.x; d.fy = e.y; })
+      .on('end', (e,d) => { if (!e.active) sim.alphaTarget(0); d.fx = null; d.fy = null; }));
+    // gentle pull of each topic towards its own spot so clusters separate
+    const ts = data.topics, tc = new Map(ts.map((t,i) => { const a = 2*Math.PI*i/Math.max(ts.length,1); return [t.id, ts.length > 1 ? [Math.cos(a), Math.sin(a)] : [0,0]]; }));
+    const spread = Math.min(w,h) * 0.22;
+    sim = d3.forceSimulation(nodes)
+      .force('link', d3.forceLink(ls).distance(90).strength(0.5))
+      .force('charge', d3.forceManyBody().strength(-320))
+      .force('x', d3.forceX(d => w/2 + d3.mean(d.topics, t => tc.get(t)?.[0] || 0) * spread).strength(0.08))
+      .force('y', d3.forceY(d => h/2 + d3.mean(d.topics, t => tc.get(t)?.[1] || 0) * spread).strength(0.08))
+      .force('collide', d3.forceCollide(d => rad(d) + 14))
+      .on('tick', () => {
+        lg.selectAll('line').attr('x1', l => l.source.x).attr('y1', l => l.source.y).attr('x2', l => l.target.x).attr('y2', l => l.target.y);
+        ng.attr('transform', d => `translate(${d.x},${d.y})`);
+        nodes.forEach(n => pos.set(n.id, {x:n.x, y:n.y}));
+      });
+    if (nodes.every(n => pos.has(n.id))) sim.alpha(0.25);
+  } else {
+    const g = root.append('g').attr('transform', `translate(${w/2},${h/2})`);
+    // a researcher with several topics appears once in each of their topic groups
+    const groups = data.topics.map(t => ({t, ps: data.people.filter(p => p.topics.includes(t.id)).sort((a,b) => a.name.localeCompare(b.name))})).filter(x => x.ps.length);
+    const inst = groups.flatMap(gr => gr.ps.map(p => ({...p, key:p.id + '|' + gr.t.id, t:gr.t.id})));
+    const n = inst.length, gap = groups.length > 1 ? 1.2 : 0;
+    const step = 2 * Math.PI / Math.max(n + groups.length * gap, 1);
+    const R = Math.max(90, Math.min(w, h) / 2 - 140);
+    const ang = new Map(); let a = gap * step / 2 + step / 2;
+    const arc = d3.arc().innerRadius(R + 9).outerRadius(R + 13).cornerRadius(2);
+    for (const gr of groups){
+      const a0 = a - step/2;
+      gr.ps.forEach(p => { ang.set(p.id + '|' + gr.t.id, a); a += step; });
+      g.append('path').attr('d', arc({startAngle:a0, endAngle:a - step/2})).attr('fill', PALETTE[gr.t.c % PALETTE.length])
+        .on('mousemove', e => showTip(e, `<b>${esc(gr.t.name)}</b>${gr.ps.length} researcher${gr.ps.length===1?'':'s'}`)).on('mouseleave', hideTip);
+      a += gap * step;
+    }
+    const xy = k => { const t = ang.get(k); return [R * Math.sin(t), -R * Math.cos(t)]; };
+    // a link runs inside a topic both authors share, otherwise between their main topics
+    const ends = l => { const A = person(l.a), B = person(l.b), s = A.topics.find(t => B.topics.includes(t));
+      return s ? [l.a + '|' + s, l.b + '|' + s, s] : [l.a + '|' + A.topics[0], l.b + '|' + B.topics[0], null]; };
+    const path = l => { const e = ends(l), [x1,y1] = xy(e[0]), [x2,y2] = xy(e[1]); return `M${x1},${y1}Q0,0 ${x2},${y2}`; };
+    const lg = g.append('g').selectAll('g').data(links).join('g').attr('class','link');
+    lg.append('path').attr('class','vis').attr('d', path).attr('stroke-width', l => 1 + 1.3 * Math.min(l.papers.length, 5))
+      .style('stroke', l => { const s = ends(l)[2]; return s ? tcolor(s) : null; });
+    lg.append('path').attr('class','hit').attr('d', path);
+    bindLink(lg);
+    const ng = g.append('g').selectAll('g').data(inst).join('g').attr('class','node')
+      .attr('transform', d => `rotate(${ang.get(d.key) * 180 / Math.PI - 90}) translate(${R},0)`);
+    ng.append('circle').attr('r', d => Math.min(rad(d), 9)).attr('fill', d => tcolor(d.t));
+    ng.append('text').attr('dy', '0.32em')
+      .attr('transform', d => ang.get(d.key) > Math.PI ? 'translate(20,0) rotate(180)' : 'translate(20,0)')
+      .attr('text-anchor', d => ang.get(d.key) > Math.PI ? 'end' : 'start').text(d => d.name);
+    bindNode(ng);
+  }
+  applyFocus();
+}
+
+/* ---------- sidebar ---------- */
+function renderLegend(){
+  $('#legend').innerHTML = data.topics.map(t =>
+    `<span class="chip ${focusTopic === t.id ? 'on' : ''}" data-topic="${t.id}"><i class="dot" style="background:${PALETTE[t.c % PALETTE.length]}"></i>${esc(t.name)} · ${data.people.filter(p => p.topics.includes(t.id)).length}</span>`
+  ).join('') || '<span class="muted">No topics yet.</span>';
+}
+const scholar = p => `https://scholar.google.com/scholar?q=${encodeURIComponent('"' + p.title + '"')}`;
+const paperHtml = (p, skip) => `<div class="paper"><a href="${scholar(p)}" target="_blank" rel="noopener">${esc(p.title)}</a>
+  <small>${p.year} · ${p.authors.filter(a => a !== skip).map(a => esc(person(a).name)).join(', ') || 'sole author'}</small>
+  <button class="link" data-del-paper="${p.id}">remove paper</button></div>`;
+
+function renderDetails(){
+  const el = $('#details');
+  if (selected?.type === 'person' && person(selected.id)){
+    const p = person(selected.id), ps = papersOf(p.id);
+    el.hidden = false;
+    el.innerHTML = `<h2>Researcher</h2><h3>${esc(p.name)}</h3>
+      <label for="d-topic">Topics — the first one sets the main colour</label>
+      <div class="chips" style="margin:0 0 6px">${p.topics.map(t => `<span class="chip"><i class="dot" style="background:${tcolor(t)}"></i>${esc(topic(t).name)}${p.topics.length > 1 ? ` <b data-untopic="${t}">×</b>` : ''}</span>`).join('')}</div>
+      <select id="d-topic"></select>
+      <label>Papers (${ps.length})</label>${ps.map(x => paperHtml(x, p.id)).join('') || '<div class="muted">None yet.</div>'}
+      <div class="row" style="margin-top:10px"><button data-rename="${p.id}">Rename</button><button data-del-person="${p.id}" style="color:var(--danger)">Delete</button></div>`;
+    const sel = $('#d-topic');
+    sel.innerHTML = '<option value="">+ Add another topic…</option>' +
+      data.topics.filter(t => !p.topics.includes(t.id)).map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('') + '<option value="__new">New topic…</option>';
+    sel.onchange = () => {
+      let id = sel.value; if (!id) return;
+      if (id === '__new'){ const nm = prompt('New topic name'); if (!nm || !nm.trim()) { sel.value = ''; return; } id = getTopic(nm); }
+      if (!p.topics.includes(id)) p.topics.push(id);
+      commit();
+    };
+  } else if (selected?.type === 'link' && buildLinksCache.find(l => l.key === selected.key)){
+    const l = buildLinksCache.find(l => l.key === selected.key);
+    el.hidden = false;
+    el.innerHTML = `<h2>Collaboration</h2><h3>${esc(person(l.a).name)} &amp; ${esc(person(l.b).name)}</h3>` +
+      l.papers.slice().sort((a,b) => b.year - a.year).map(x => paperHtml(x)).join('');
+  } else { selected = null; el.hidden = true; el.innerHTML = ''; }
+}
+
+function refreshForms(){
+  $('#people-list').innerHTML = data.people.slice().sort((a,b) => a.name.localeCompare(b.name)).map(p => `<option value="${esc(p.name)}">`).join('');
+  fillTopicSelect($('#p-topic'), $('#p-topic').value);
+  fillTopicSelect($('#r-topic'), $('#r-topic').value);
+}
+function commit(){ save(); computeFocus(); refreshForms(); renderLegend(); render(); renderDetails(); }
+
+/* ---------- add paper ---------- */
+let authors = [];
+const findByName = n => data.people.find(p => norm(p.name) === norm(n));
+function renderChips(){
+  $('#p-chips').innerHTML = authors.map((n,i) => `<span class="chip ${findByName(n) ? '' : 'new'}">${esc(n)}${findByName(n) ? '' : ' (new)'} <b data-i="${i}">×</b></span>`).join('');
+  $('#p-newtopic').hidden = !authors.some(n => !findByName(n));
+}
+function takeAuthor(){
+  const inp = $('#p-author');
+  inp.value.split(/[,;]/).map(s => s.trim()).filter(Boolean).forEach(n => {
+    if (!authors.some(a => norm(a) === norm(n))) authors.push(findByName(n)?.name || n);
+  });
+  inp.value = ''; renderChips();
+}
+$('#p-author').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); takeAuthor(); } });
+$('#p-author').addEventListener('change', takeAuthor);
+$('#p-chips').addEventListener('click', e => { if (e.target.dataset.i) { authors.splice(+e.target.dataset.i, 1); renderChips(); } });
+$('#paper-form').addEventListener('submit', e => {
+  e.preventDefault(); takeAuthor();
+  if (!authors.length) { $('#p-author').focus(); return; }
+  let tid = null;
+  if (authors.some(n => !findByName(n))) { tid = resolveTopic($('#p-topic'), $('#p-topic-new')); if (!tid) return; }
+  const ids = authors.map(n => { let p = findByName(n); if (!p) { p = {id:uid('r'), name:n, topics:[tid]}; data.people.push(p); } return p.id; });
+  data.papers.push({id:uid('p'), title:$('#p-title').value.trim(), year:+$('#p-year').value, authors:ids});
+  authors = []; e.target.reset(); $('#p-topic-new').value = ''; renderChips(); commit();
+});
+
+/* ---------- add researcher ---------- */
+$('#person-form').addEventListener('submit', e => {
+  e.preventDefault();
+  const name = $('#r-name').value.trim();
+  if (findByName(name)) { alert(name + ' is already in the graph.'); return; }
+  const tid = resolveTopic($('#r-topic'), $('#r-topic-new')); if (!tid) return;
+  const p = {id:uid('r'), name, topics:[tid]}; data.people.push(p);
+  $('#r-name').value = ''; $('#r-topic-new').value = '';
+  selected = {type:'person', id:p.id}; commit(); $('#r-topic').value = tid; $('#r-topic').dispatchEvent(new Event('change'));
+});
+
+/* ---------- delegated clicks ---------- */
+document.querySelector('aside').addEventListener('click', e => {
+  const d = e.target.closest('[data-topic],[data-untopic],[data-del-paper],[data-del-person],[data-rename]')?.dataset; if (!d) return;
+  if (d.untopic && selected?.type === 'person') { const p = person(selected.id); if (p.topics.length > 1) { p.topics = p.topics.filter(t => t !== d.untopic); commit(); } }
+  if (d.topic) { focusTopic = focusTopic === d.topic ? null : d.topic; computeFocus(); renderLegend(); applyFocus(); }
+  if (d.delPaper && confirm('Remove this paper?')) { data.papers = data.papers.filter(p => p.id !== d.delPaper); commit(); }
+  if (d.delPerson && confirm('Delete this researcher? They will be removed from their papers too.')) {
+    data.people = data.people.filter(p => p.id !== d.delPerson);
+    data.papers.forEach(p => p.authors = p.authors.filter(a => a !== d.delPerson));
+    data.papers = data.papers.filter(p => p.authors.length);
+    pos.delete(d.delPerson); selected = null; commit();
+  }
+  if (d.rename) { const p = person(d.rename), nm = prompt('Name', p.name); if (nm && nm.trim()) { p.name = nm.trim(); commit(); } }
+});
+
+/* ---------- header ---------- */
+function setView(v){ view = v; $('#v-network').classList.toggle('on', v === 'network'); $('#v-ring').classList.toggle('on', v === 'ring'); svg.call(d3.zoom().transform, d3.zoomIdentity); render(); }
+$('#v-network').onclick = () => setView('network');
+$('#v-ring').onclick = () => setView('ring');
+$('#search').addEventListener('input', () => { computeFocus(); applyFocus(); });
+$('#export').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {type:'application/json'}));
+  a.download = 'data.json'; a.click(); URL.revokeObjectURL(a.href);
+};
+$('#import').onclick = () => $('#file').click();
+$('#file').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const d = JSON.parse(await f.text());
+    if (!valid(d)) throw 0;
+    if (confirm(`Replace the current graph with ${d.people.length} researchers and ${d.papers.length} papers from this file?`)) { data = normalise(d); pos.clear(); selected = null; commit(); }
+  } catch(err) { alert('That file is not a Paper Trails data.json.'); }
+  e.target.value = '';
+};
+let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(render, 150); });
+
+wireTopic($('#p-topic'), $('#p-topic-new'));
+wireTopic($('#r-topic'), $('#r-topic-new'));
+load().then(() => { refreshForms(); renderLegend(); render(); });
+</script>
+</body>
+</html>
